@@ -18,4 +18,5 @@ fi
 # _site must match pages_build_output_dir in wrangler.toml. --branch=main
 # deploys to production, the host name checked above, from any git branch.
 uv run ces-youtube-tools site -o _site --include-members-only
+npx -y pagefind
 npx -y wrangler pages deploy --branch=main --commit-dirty=true
