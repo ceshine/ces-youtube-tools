@@ -31,10 +31,10 @@ def build_site(
 ) -> None:
     """Build the guides into a static site for Cloudflare Pages.
 
-    Writes one page per guide, an index, `robots.txt` and `_headers` into the output folder, which is cleared first
-    if an earlier build wrote it. Members-only guides, and guides whose availability is unknown, are left out unless
-    `--include-members-only` is given. Deploy with `npx wrangler pages deploy OUT`, to a project behind Cloudflare
-    Access.
+    Writes one page per guide, an index, a search page (`search.html`), `robots.txt` and `_headers` into the output
+    folder, which is cleared first if an earlier build wrote it. Members-only guides, and guides whose availability
+    is unknown, are left out unless `--include-members-only` is given. Index search with `npx -y pagefind --site OUT`
+    and deploy with `npx wrangler pages deploy OUT`, to a project behind Cloudflare Access.
 
     Args:
         out_dir (Path | None): Folder to write the site into.
@@ -81,4 +81,5 @@ def build_site(
             + "behind Cloudflare Access.",
             highlight=False,
         )
+    CONSOLE.print(f"Index search with: npx -y pagefind --site {out_dir}", markup=False, highlight=False, soft_wrap=True)
     CONSOLE.print(f"Deploy with: npx wrangler pages deploy {out_dir}", markup=False, highlight=False, soft_wrap=True)

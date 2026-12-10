@@ -31,9 +31,12 @@ def test_site_command_uses_the_configured_folders(config_path: Path, tmp_path: P
     assert result.exit_code == 0, result.output
     assert f"Wrote 2 guide pages and the index to {out}." in result.output
     assert "Left out 3 members-only guides or guides whose availability is unknown" in result.output
+    assert f"Index search with: npx -y pagefind --site {out}" in result.output
     assert f"npx wrangler pages deploy {out}" in result.output
     assert "Cloudflare Access" not in result.output
     assert (out / "index.html").is_file()
+    assert (out / "search.html").is_file()
+    assert (out / "search.mjs").is_file()
 
 
 def test_site_command_out_option_beats_config(config_path: Path, tmp_path: Path) -> None:

@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="ces-youtube-tools">
+<meta name="robots" content="noindex, nofollow">
+<title>Search guides</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400..700&amp;family=Inter:wght@400..700&amp;display=swap">
+<style>
+:root {
+  color-scheme: light;
+  --font-body: "Literata", Charter, "Iowan Old Style", Georgia, "DejaVu Serif", serif;
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --bg: #faf8f3;
+  --text: #24272c;
+  --muted: #6b707a;
+  --border: #e3ded3;
+  --accent: #1d6670;
+  --accent-soft: #e2eeee;
+  --pill-text: #134f58;
+  --row-hover: #e8f0ef;
+  --mark-bg: #f6e3a1;
+  --field: #fff;
+  --field-border: #cfc8b9;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+main {
+  max-width: calc(68ch + 32px);
+  margin: 0 auto;
+  padding: 16px 16px 80px;
+}
+
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 10px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.site-nav a {
+  color: var(--accent);
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+.site-nav a:hover { text-decoration: underline; }
+
+h1 {
+  font-family: var(--font-ui);
+  font-size: 2.1rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  margin: 0.4em 0 0.2em;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin: 1em 0 0.8em;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: var(--muted);
+}
+/* `display: flex` above would otherwise win over the browser's `[hidden] { display: none }`. */
+.controls[hidden], .controls .choice[hidden] { display: none; }
+.controls .choice, .controls .filter { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.controls .filter { flex: 1 1 20em; }
+.controls input[type="search"], .controls select, .controls button, .segmented label, #load-more {
+  font: inherit;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--field-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.controls input[type="search"] { flex: 1; min-width: 0; }
+.controls select { min-width: 0; max-width: 18em; }
+.controls button, .controls select, .segmented label, #load-more { cursor: pointer; }
+.controls button:hover:not(:disabled), .segmented label:hover, #load-more:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.controls :is(input[type="search"], select, button):focus-visible, #load-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.controls :disabled, #load-more:disabled { opacity: 0.6; cursor: default; }
+.segmented input:disabled + label { opacity: 0.6; cursor: default; }
+.segmented input:disabled + label:hover { border-color: var(--field-border); color: var(--text); }
+.segmented input:disabled:checked + label:hover { border-color: var(--accent); color: #fff; }
+/* A row of joined buttons is a radio group: each radio is invisible but keeps the focus and the arrow keys, and the
+   label right after it is the button. */
+.segmented { position: relative; display: flex; }
+.segmented input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.segmented label { border-radius: 0; }
+.segmented label + input + label { margin-left: -1px; }
+.segmented label:first-of-type { border-radius: 6px 0 0 6px; }
+.segmented label:last-of-type { border-radius: 0 6px 6px 0; }
+/* Raised, so the border shared with the next button shows the hover, checked or focus color. */
+.segmented label:hover { position: relative; }
+.segmented input:checked + label {
+  position: relative;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.segmented input:focus-visible + label {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.count {
+  margin: 0 0 1.5em;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.guides {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+.guides:empty { border-top: none; }
+.guides > li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--border);
+  transition: background-color 0.15s;
+}
+.guides > li:hover { background: var(--row-hover); }
+.guides .entry { flex: 1; min-width: 0; transition: opacity 0.15s; }
+/* A done row is dimmed, but not its toggle, which stays easy to find and to undo. */
+.guides > li.done .entry { opacity: 0.55; }
+/* The row's "Done" toggle, added by the script when there are marks to read: a round button holding `○` or `✓`. */
+.done-toggle {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 24px;
+  text-align: center;
+  color: var(--muted);
+  background: var(--field);
+  border: 1px solid var(--field-border);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.done-toggle:hover { border-color: var(--accent); color: var(--accent); }
+.done-toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.done-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.guides .entry > a {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.guides .entry > a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 4px 0 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: var(--muted);
+}
+.meta time, .meta .length { font-variant-numeric: tabular-nums; }
+.badge {
+  padding: 0 0.6em;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--pill-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+.excerpt {
+  margin: 6px 0 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.excerpt mark, .sub-excerpt mark {
+  background: var(--mark-bg);
+  color: inherit;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+.sub-results {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--border);
+}
+.sub-results li { margin: 6px 0 0; }
+.sub-results li:first-child { margin-top: 0; }
+.sub-link {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+.sub-link:hover { text-decoration: underline; }
+.sub-excerpt {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+#load-more {
+  margin-top: 16px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  padding: 6px 14px;
+}
+#load-more[hidden] { display: none; }
+.empty { color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .guides > li, .guides .entry, .done-toggle { transition: none; }
+}
+</style>
+</head>
+<body data-pagefind-ignore>
+<main>
+<nav class="site-nav"><a href="./">&larr; All guides</a></nav>
+<h1>Search guides</h1>
+<form class="controls" id="controls" hidden>
+<label class="filter">Search <input type="search" id="q" placeholder="Search full text of guides" autocomplete="off"></label>
+<label class="choice">Channel <select id="channel"><option value="">All channels</option></select></label>
+<div class="choice"><span id="sort-label">Sort</span>
+<div class="segmented" id="sort-choices" role="radiogroup" aria-labelledby="sort-label"></div></div>
+<div class="choice" id="show-row" hidden><span id="show-label">Show</span>
+<div class="segmented" id="show-choices" role="radiogroup" aria-labelledby="show-label"></div></div>
+<button type="button" id="reset">Reset</button>
+</form>
+<p class="count" id="status" aria-live="polite"></p>
+<noscript><p class="empty">Full-text search needs JavaScript.</p></noscript>
+<ol class="guides" id="results"></ol>
+<button type="button" id="load-more" hidden>Load more</button>
+</main>
+<script type="module" src="search.mjs"></script>
+</body>
+</html>

@@ -144,6 +144,8 @@ def test_render_index_leaves_the_list_to_the_script() -> None:
 
     pages = [page("aaaaaaaaaaa", "<Title>"), page("bbbbbbbbbbb", "Two")]
     index = render_index(pages)
+    assert "<body data-pagefind-ignore>" in index
+    assert 'href="search"' in index
     assert '<p class="count" id="count" aria-live="polite">2 guides.</p>' in index
     assert '<script type="module" src="index.mjs"></script>' in index
     assert "<noscript>" in index
@@ -247,11 +249,27 @@ def test_write_site_writes_every_file(guides: Path, tmp_path: Path) -> None:
         "index.html",
         "index.mjs",
         "robots.txt",
+        "search.html",
+        "search.mjs",
         "site_done.mjs",
     ]
     templates = resources.files("ces_youtube_tools").joinpath("templates")
     assert (out / "index.mjs").read_text(encoding="utf-8") == templates.joinpath("site_index.mjs").read_text("utf-8")
+    assert (out / "search.html").read_text(encoding="utf-8") == templates.joinpath("site_search.html").read_text(
+        "utf-8"
+    )
+    assert (out / "search.mjs").read_text(encoding="utf-8") == templates.joinpath("site_search.mjs").read_text("utf-8")
     assert (out / "site_done.mjs").read_text(encoding="utf-8") == templates.joinpath("site_done.mjs").read_text("utf-8")
+    index_html = (out / "index.html").read_text(encoding="utf-8")
+    search_html = (out / "search.html").read_text(encoding="utf-8")
+    guide_html = (out / "aaaaaaaaaaa.html").read_text(encoding="utf-8")
+    assert "<body data-pagefind-ignore>" in index_html
+    assert "<body data-pagefind-ignore>" in search_html
+    assert 'href="search"' in index_html
+    assert 'href="search"' in guide_html
+    assert '<meta name="generator" content="ces-youtube-tools">' in search_html
+    assert '<meta name="robots" content="noindex, nofollow">' in search_html
+    assert '<script type="module" src="search.mjs"></script>' in search_html
     assert (out / "robots.txt").read_text(encoding="utf-8") == "User-agent: *\nDisallow: /\n"
     headers = (out / "_headers").read_text(encoding="utf-8")
     assert headers.startswith("/*\n") and "  X-Robots-Tag: noindex, nofollow\n" in headers
@@ -274,6 +292,7 @@ def test_write_site_writes_every_module_a_script_imports(guides: Path, tmp_path:
         for target in re.findall(r"""\b(?:from|import)\s*["'](\.{1,2}/[^"']+)["']""", code)
     }
     assert ("index.mjs", "./site_done.mjs") in imports
+    assert ("search.mjs", "./site_done.mjs") in imports
     assert ("aaaaaaaaaaa.html", "./site_done.mjs") in imports
     missing = [(script, target) for script, target in imports if not (out / target).is_file()]
     assert missing == []
@@ -284,9 +303,12 @@ def test_write_site_clears_its_own_folder(guides: Path, tmp_path: Path) -> None:
     write_site(collect_pages(guide_paths(guides), include_members_only=True), out)
     (out / "assets").mkdir()
     (out / "assets" / "stale.css").write_text("", encoding="utf-8")
+    (out / "pagefind").mkdir()
+    _ = (out / "pagefind" / "pagefind.js").write_text("", encoding="utf-8")
     write_site(collect_pages(guide_paths(guides), include_members_only=False), out)
     assert not (out / "ccccccccccc.html").exists()
     assert not (out / "assets").exists()
+    assert not (out / "pagefind").exists()
     assert (out / "aaaaaaaaaaa.html").is_file()
 
 
