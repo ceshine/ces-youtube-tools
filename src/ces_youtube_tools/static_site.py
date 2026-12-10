@@ -12,7 +12,7 @@ from pathlib import Path
 from importlib import resources
 from dataclasses import dataclass
 
-from .guide_html import guide_title, find_video_id, GuideHtmlError, render_guide_page
+from .guide_html import guide_title, find_video_id, GuideHtmlError, GuideSearchMeta, render_guide_page
 from .front_matter import GuideMetadata, FrontMatterError, split_front_matter
 
 # Written into the output folder so a later build knows the folder is its own and may be cleared.
@@ -117,6 +117,15 @@ def collect_pages(paths: list[Path], include_members_only: bool) -> SiteBuild:
         if video_id is None:
             problems.append(f"{path}: no YouTube video link found, so the video is unknown")
             continue
+        title = metadata.title or guide_title(markdown, path.stem)
+        search_meta = GuideSearchMeta(
+            title=title,
+            channel=metadata.channel,
+            published=metadata.published,
+            upload_date=metadata.upload_date,
+            duration=metadata.duration,
+            members_only=metadata.members_only,
+        )
         try:
             html = render_guide_page(
                 markdown,
@@ -127,11 +136,11 @@ def collect_pages(paths: list[Path], include_members_only: bool) -> SiteBuild:
                 harness=metadata.harness,
                 model=metadata.model,
                 effort=metadata.effort,
+                search_meta=search_meta,
             )
         except GuideHtmlError as exc:
             problems.append(f"{path}: {exc}")
             continue
-        title = metadata.title or guide_title(markdown, path.stem)
         pages.append(SitePage(source=path, video_id=video_id, title=title, metadata=metadata, html=html))
     problems.extend(_duplicate_videos(pages))
     if problems:

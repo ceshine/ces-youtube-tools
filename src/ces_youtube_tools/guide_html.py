@@ -2,12 +2,14 @@
 
 import re
 import logging
+import datetime
 from html import escape
 from string import Template
 from urllib.parse import parse_qs, urlparse
 from pathlib import Path
 from importlib import resources
 from collections import Counter
+from dataclasses import dataclass
 
 from markdown_it import MarkdownIt
 
@@ -35,11 +37,36 @@ class GuideHtmlError(Exception):
     """Raised when a guide cannot be turned into an HTML page."""
 
 
+@dataclass(frozen=True)
+class GuideSearchMeta:
+    """Metadata emitted for Pagefind when rendering a guide page of the site.
+
+    Attributes:
+        title (str): The title to show in search results (matching `SitePage.title`).
+        channel (str | None): Channel name, used for display and Pagefind's `channel` filter.
+        published (datetime.datetime | None): When the video was published (timezone-aware), or None if unknown.
+        upload_date (datetime.date | None): Upload date fallback when `published` is None.
+        duration (int | None): Length in seconds, or None if unknown.
+        members_only (bool | None): Whether only channel members can watch the video, or None if unknown.
+    """
+
+    title: str
+    channel: str | None = None
+    published: datetime.datetime | None = None
+    upload_date: datetime.date | None = None
+    duration: int | None = None
+    members_only: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.published is not None and (self.published.tzinfo is None or self.published.utcoffset() is None):
+            raise ValueError("GuideSearchMeta.published must be timezone-aware")
+
+
 def markdown_to_html(markdown: str) -> str:
     """Convert Markdown to an HTML fragment.
 
-    Raw HTML in the Markdown is not passed through: it is shown as text. Tables are supported, and quotes and dashes
-    are made typographic.
+    Raw HTML in the Markdown is not passed through: it is shown as text. Tables are supported, quotes and dashes are
+    made typographic, and top-level `<h2>` headings get sequential `s-1`, `s-2`, ... IDs for section links.
 
     Args:
         markdown (str): The guide.
@@ -50,7 +77,14 @@ def markdown_to_html(markdown: str) -> str:
     parser = MarkdownIt("commonmark", {"html": False, "typographer": True}).enable(
         ["table", "replacements", "smartquotes"]
     )
-    return parser.render(markdown)
+    env: dict[str, object] = {}
+    tokens = parser.parse(markdown, env)
+    section = 0
+    for token in tokens:
+        if token.type == "heading_open" and token.tag == "h2" and token.level == 0:
+            section += 1
+            token.attrSet("id", f"s-{section}")
+    return parser.renderer.render(tokens, parser.options, env)
 
 
 def is_video_id(value: str) -> bool:
@@ -124,6 +158,7 @@ def render_guide_page(
     harness: str | None = None,
     model: str | None = None,
     effort: str | None = None,
+    search_meta: GuideSearchMeta | None = None,
 ) -> str:
     """Build the full HTML page for a guide, with the video's player embedded.
 
@@ -133,12 +168,15 @@ def render_guide_page(
             without escaping, so it must be 11 characters from `A-Z`, `a-z`, `0-9`, `_` and `-`.
         fallback_title (str): The page title to use when the guide has no level-one heading.
         members_only (bool): Add a hint under the player about letting the browser send the YouTube sign-in.
-        link_to_index (bool): For pages of the site: add a link to the index (`./`) above the player, and a "Done"
-            toggle next to it and after the guide's text, run by the site's `site_done.mjs`.
+        link_to_index (bool): For pages of the site: add links to the index (`./`) and search (`search`) above the
+            player, a "Done" toggle next to them and after the guide's text (run by the site's `site_done.mjs`), and
+            Pagefind metadata when `search_meta` is given.
         harness (str | None): The tool that wrote the guide, from its front matter. With it, a "Written by" line
             follows the guide's text; without it, there is no line.
         model (str | None): The model that wrote the guide, named in the "Written by" line when set.
         effort (str | None): The effort level, named in the "Written by" line when set.
+        search_meta (GuideSearchMeta | None): Metadata for Pagefind, emitted inside a hidden container when
+            `link_to_index` is True.
 
     Returns:
         str: The complete page.
@@ -155,9 +193,47 @@ def render_guide_page(
         body=markdown_to_html(markdown),
         members_hint=_MEMBERS_HINT if members_only else "",
         index_link=_index_link(video_id) if link_to_index else "",
+        pagefind_meta=_pagefind_meta(video_id, search_meta) if link_to_index and search_meta is not None else "",
         written_by=_written_by(harness, model, effort),
         done_end=_done_end(video_id) if link_to_index else "",
     )
+
+
+def _pagefind_meta(video_id: str, search_meta: GuideSearchMeta) -> str:
+    """Build the hidden Pagefind metadata block for a guide page of the site.
+
+    Element-content tags are used instead of `key:value` attributes so arbitrary titles, channel names, and ISO
+    timestamps with commas or colons are read verbatim by Pagefind.
+
+    Args:
+        video_id (str): The page's video. It goes into HTML without escaping, so it must have passed `is_video_id`.
+        search_meta (GuideSearchMeta): Metadata to expose to Pagefind.
+
+    Returns:
+        str: The hidden `<div class="pagefind-meta">` block, for `$pagefind_meta`.
+    """
+    tags = [
+        f'  <span data-pagefind-meta="video">{video_id}</span>',
+        f'  <span data-pagefind-meta="title">{escape(search_meta.title)}</span>',
+    ]
+    if search_meta.channel:
+        tags.append(
+            f'  <span data-pagefind-meta="channel" data-pagefind-filter="channel">{escape(search_meta.channel)}</span>'
+        )
+    published_or_date: str | None = None
+    if search_meta.published is not None:
+        published_or_date = search_meta.published.astimezone(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    elif search_meta.upload_date is not None:
+        published_or_date = search_meta.upload_date.isoformat()
+    if published_or_date is not None:
+        tags.append(
+            f'  <span data-pagefind-meta="published" data-pagefind-sort="published">{escape(published_or_date)}</span>'
+        )
+    if search_meta.duration is not None:
+        tags.append(f'  <span data-pagefind-meta="duration">{search_meta.duration}</span>')
+    members_value = "unknown" if search_meta.members_only is None else ("true" if search_meta.members_only else "false")
+    tags.append(f'  <span data-pagefind-meta="members_only">{members_value}</span>')
+    return '<div class="pagefind-meta" hidden>\n' + "\n".join(tags) + "\n</div>\n"
 
 
 def _written_by(harness: str | None, model: str | None, effort: str | None) -> str:
@@ -185,7 +261,7 @@ def _written_by(harness: str | None, model: str | None, effort: str | None) -> s
 
 
 def _index_link(video_id: str) -> str:
-    """Build the nav above the player of a page of the site: the link to the index and a "Done" toggle.
+    """Build the nav above the player of a page of the site: links to the index and search, and a "Done" toggle.
 
     Args:
         video_id (str): The page's video. It goes into an attribute without escaping, so it must have passed
@@ -195,7 +271,7 @@ def _index_link(video_id: str) -> str:
         str: The nav, for `$index_link`.
     """
     toggle = _DONE_TOGGLE.format(video_id=video_id)
-    return f'  <nav class="site-nav"><a href="./">&larr; All guides</a>{toggle}</nav>\n'
+    return f'  <nav class="site-nav"><a href="./">&larr; All guides</a><a href="search">Search</a>{toggle}</nav>\n'
 
 
 def _done_end(video_id: str) -> str:

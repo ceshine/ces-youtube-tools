@@ -54,8 +54,38 @@ def test_collect_pages_leaves_out_members_only_and_unknown(guides: Path) -> None
     page = build.pages[0]
     assert (page.title, page.filename, page.source) == ("New", "bbbbbbbbbbb.html", guides / "new.md")
     assert '<a href="./">' in page.html
+    assert '<a href="search">Search</a>' in page.html
+    assert "data-pagefind-body" in page.html
+    assert '<span data-pagefind-meta="video">bbbbbbbbbbb</span>' in page.html
+    assert '<span data-pagefind-meta="title">New</span>' in page.html
+    assert '<span data-pagefind-meta="published" data-pagefind-sort="published">2026-10-08</span>' in page.html
     assert "members-hint" not in page.html.split("<body>")[1]
     assert "video_id:" not in page.html
+
+
+def test_collect_pages_includes_pagefind_metadata(guides: Path) -> None:
+    _ = write_guide(
+        guides,
+        "new.md",
+        "bbbbbbbbbbb",
+        title="New: A & B",
+        channel="Channel, Inc.",
+        published="2026-10-09T00:30:00+08:00",
+        upload_date="2026-10-08",
+        duration=1234,
+        members_only=False,
+    )
+    build = collect_pages(guide_paths(guides), include_members_only=False)
+    pages = {page.video_id: page.html for page in build.pages}
+    html = pages["bbbbbbbbbbb"]
+    assert '<div class="guide-body" data-pagefind-body>' in html
+    assert '<span data-pagefind-meta="video">bbbbbbbbbbb</span>' in html
+    assert '<span data-pagefind-meta="title">New: A &amp; B</span>' in html
+    assert '<span data-pagefind-meta="channel" data-pagefind-filter="channel">Channel, Inc.</span>' in html
+    assert '<span data-pagefind-meta="published" data-pagefind-sort="published">2026-10-08T16:30:00Z</span>' in html
+    assert '<span data-pagefind-meta="duration">1234</span>' in html
+    assert '<span data-pagefind-meta="members_only">false</span>' in html
+    assert "video_id:" not in html
 
 
 def test_collect_pages_says_what_wrote_each_guide(guides: Path) -> None:
