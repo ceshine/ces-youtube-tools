@@ -414,6 +414,10 @@ test("describeSearchStatus formats empty, paginated, exact, channel, todo, and d
     "Showing 15 guides to do (more available).",
   );
   assert.equal(
+    describeSearchStatus({ totalRaw: 42, shownCount: 0, hasMore: true, query: "rust", channel: "", show: "todo" }),
+    "Showing 0 guides to do (more available).",
+  );
+  assert.equal(
     describeSearchStatus({ totalRaw: 42, shownCount: 15, hasMore: false, query: "rust", channel: "", show: "todo" }),
     "15 guides to do match “rust”.",
   );
@@ -451,6 +455,10 @@ test("describeSearchStatus formats empty, paginated, exact, channel, todo, and d
   assert.equal(
     describeSearchStatus({ totalRaw: 42, shownCount: 1, hasMore: true, query: "rust", channel: "", show: "done" }),
     "Showing 1 done guide (more available).",
+  );
+  assert.equal(
+    describeSearchStatus({ totalRaw: 42, shownCount: 0, hasMore: true, query: "rust", channel: "", show: "done" }),
+    "Showing 0 done guides (more available).",
   );
   assert.equal(
     describeSearchStatus({ totalRaw: 42, shownCount: 1, hasMore: false, query: "rust", channel: "", show: "done" }),

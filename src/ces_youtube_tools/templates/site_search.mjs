@@ -393,15 +393,9 @@ function guideCount(count) {
   return count === 1 ? "1 guide" : `${count} guides`;
 }
 
-function filteredGuidePhrase(count, show) {
+function filteredGuideCount(count, show) {
   if (show === "done") {
-    if (count === 0) {
-      return "No done guides";
-    }
     return count === 1 ? "1 done guide" : `${count} done guides`;
-  }
-  if (count === 0) {
-    return "No guides to do";
   }
   return `${guideCount(count)} to do`;
 }
@@ -433,16 +427,11 @@ export function describeSearchStatus({ totalRaw, shownCount, hasMore, query, cha
     return "Enter a query or choose a channel to search.";
   }
   if (show === "todo" || show === "done") {
-    const noun = filteredGuidePhrase(shownCount, show);
     if (hasMore) {
-      return `Showing ${noun} (more available).`;
+      return `Showing ${filteredGuideCount(shownCount, show)} (more available).`;
     }
-    if (shownCount === 0) {
-      if (trimmedQuery !== "" && trimmedChannel !== "") {
-        return `${noun} match “${trimmedQuery}” in ${trimmedChannel}.`;
-      }
-      return trimmedQuery !== "" ? `${noun} match “${trimmedQuery}”.` : `${noun} in ${trimmedChannel}.`;
-    }
+    const emptyNoun = show === "done" ? "No done guides" : "No guides to do";
+    const noun = shownCount === 0 ? emptyNoun : filteredGuideCount(shownCount, show);
     const verb = shownCount === 1 ? "matches" : "match";
     if (trimmedQuery !== "" && trimmedChannel !== "") {
       return `${noun} ${verb} “${trimmedQuery}” in ${trimmedChannel}.`;
