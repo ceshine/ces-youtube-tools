@@ -13,7 +13,7 @@ export const DEFAULT_SEARCH = Object.freeze({ q: "", channel: "", sort: "relevan
 // these, and the controls are filled from them.
 export const SEARCH_CHOICES = Object.freeze({
   sort: Object.freeze({ relevance: "Relevance", published: "Newest first" }),
-  show: Object.freeze({ all: "All", todo: "To do" }),
+  show: Object.freeze({ all: "All", todo: "To do", done: "Done" }),
 });
 
 const PAGE_SIZE = 15;
@@ -350,30 +350,37 @@ export function mapSearchResult(rawResult, data) {
  * Lazily load and map up to `pageSize` visible search results starting at `startIndex`.
  *
  * Fetches `result.data()` in small concurrent chunks so broad queries do not download every matching fragment up front.
- * When `showTodo` is active and `done` is available, done guides are skipped while advancing `nextIndex` accurately so
- * no uninspected results are lost between batches.
+ * When `show` is `"todo"` or `"done"` and `done` is available, non-matching guides are skipped while advancing
+ * `nextIndex` accurately so no uninspected results are lost between batches.
  *
  * @param {{data: () => Promise<object>}[]} results The raw `results` array returned by `pagefind.search`.
  * @param {number} startIndex Index in `results` to resume from.
  * @param {number} pageSize Maximum number of visible results to collect.
- * @param {{done?: Set<string> | null, showTodo?: boolean}} [options] Done-mark filtering options.
+ * @param {{done?: Set<string> | null, show?: string}} [options] Done-mark filtering options.
  * @returns {Promise<{items: object[], nextIndex: number, hasMore: boolean}>} The collected batch and cursor state.
  */
-export async function collectPageBatch(results, startIndex, pageSize, { done = null, showTodo = false } = {}) {
+export async function collectPageBatch(results, startIndex, pageSize, { done = null, show = "all" } = {}) {
   const list = Array.isArray(results) ? results : [];
   let cursor = Math.min(Math.max(0, startIndex), list.length);
   const limit = Math.max(0, pageSize);
-  const filterDone = showTodo && done !== null;
+  const filtering = (show === "todo" || show === "done") && done !== null;
+  if (show === "done" && done !== null && done.size === 0) {
+    return { items: [], nextIndex: list.length, hasMore: false };
+  }
   const items = [];
   while (cursor < list.length && items.length < limit) {
     const chunkStart = cursor;
-    const batchSize = Math.min(FETCH_CHUNK_SIZE, filterDone ? limit : limit - items.length, list.length - cursor);
+    const batchSize = Math.min(FETCH_CHUNK_SIZE, filtering ? limit : limit - items.length, list.length - cursor);
     const slice = list.slice(chunkStart, chunkStart + batchSize);
     const loaded = await Promise.all(slice.map((entry) => entry.data()));
     for (let offset = 0; offset < loaded.length && items.length < limit; offset += 1) {
       cursor = chunkStart + offset + 1;
       const item = mapSearchResult(slice[offset], loaded[offset]);
-      if (filterDone && item.videoId !== null && done.has(item.videoId)) {
+      const isDone = item.videoId !== null && done !== null && done.has(item.videoId);
+      if (show === "todo" && done !== null && isDone) {
+        continue;
+      }
+      if (show === "done" && done !== null && !isDone) {
         continue;
       }
       items.push(item);
@@ -386,6 +393,19 @@ function guideCount(count) {
   return count === 1 ? "1 guide" : `${count} guides`;
 }
 
+function filteredGuidePhrase(count, show) {
+  if (show === "done") {
+    if (count === 0) {
+      return "No done guides";
+    }
+    return count === 1 ? "1 done guide" : `${count} done guides`;
+  }
+  if (count === 0) {
+    return "No guides to do";
+  }
+  return `${guideCount(count)} to do`;
+}
+
 function matchingGuideCount(count) {
   return count === 1 ? "1 matching guide" : `${count} matching guides`;
 }
@@ -393,8 +413,8 @@ function matchingGuideCount(count) {
 /**
  * Describe the current search results for the status line above the list.
  *
- * When `showTodo` is active, avoids mixing filtered `shownCount` with unfiltered `totalRaw`: shows an open-ended count
- * while `hasMore` is true and the exact filtered count once all matches have been scanned.
+ * When `show` is `"todo"` or `"done"`, avoids mixing filtered `shownCount` with unfiltered `totalRaw`: shows an
+ * open-ended count while `hasMore` is true and the exact filtered count once all matches have been scanned.
  *
  * @param {{
  *   totalRaw: number,
@@ -402,33 +422,32 @@ function matchingGuideCount(count) {
  *   hasMore: boolean,
  *   query: string,
  *   channel: string,
- *   showTodo: boolean
+ *   show?: string
  * }} params Current result counts and filter context.
  * @returns {string} A human-readable status sentence.
  */
-export function describeSearchStatus({ totalRaw, shownCount, hasMore, query, channel, showTodo }) {
+export function describeSearchStatus({ totalRaw, shownCount, hasMore, query, channel, show = "all" }) {
   const trimmedQuery = String(query ?? "").trim();
   const trimmedChannel = String(channel ?? "").trim();
   if (trimmedQuery === "" && trimmedChannel === "") {
     return "Enter a query or choose a channel to search.";
   }
-  if (showTodo) {
+  if (show === "todo" || show === "done") {
+    const noun = filteredGuidePhrase(shownCount, show);
     if (hasMore) {
-      return `Showing ${guideCount(shownCount)} to do (more available).`;
+      return `Showing ${noun} (more available).`;
     }
     if (shownCount === 0) {
       if (trimmedQuery !== "" && trimmedChannel !== "") {
-        return `No guides to do match “${trimmedQuery}” in ${trimmedChannel}.`;
+        return `${noun} match “${trimmedQuery}” in ${trimmedChannel}.`;
       }
-      return trimmedQuery !== "" ? `No guides to do match “${trimmedQuery}”.` : `No guides to do in ${trimmedChannel}.`;
+      return trimmedQuery !== "" ? `${noun} match “${trimmedQuery}”.` : `${noun} in ${trimmedChannel}.`;
     }
     const verb = shownCount === 1 ? "matches" : "match";
     if (trimmedQuery !== "" && trimmedChannel !== "") {
-      return `${guideCount(shownCount)} to do ${verb} “${trimmedQuery}” in ${trimmedChannel}.`;
+      return `${noun} ${verb} “${trimmedQuery}” in ${trimmedChannel}.`;
     }
-    return trimmedQuery !== ""
-      ? `${guideCount(shownCount)} to do ${verb} “${trimmedQuery}”.`
-      : `${guideCount(shownCount)} to do in ${trimmedChannel}.`;
+    return trimmedQuery !== "" ? `${noun} ${verb} “${trimmedQuery}”.` : `${noun} in ${trimmedChannel}.`;
   }
   if (totalRaw === 0 || (shownCount === 0 && !hasMore)) {
     if (trimmedQuery !== "" && trimmedChannel !== "") {
@@ -715,7 +734,7 @@ async function main() {
     const trimmedQuery = state.q.trim();
     const trimmedChannel = state.channel.trim();
     const done = readDone(storage);
-    const showTodo = state.show === "todo" && done !== null;
+    const showFilter = done !== null ? state.show : "all";
     showRowEl.hidden = done === null;
 
     if (trimmedQuery === "" && trimmedChannel === "") {
@@ -730,7 +749,7 @@ async function main() {
         hasMore: false,
         query: "",
         channel: "",
-        showTodo,
+        show: showFilter,
       });
       return;
     }
@@ -746,7 +765,7 @@ async function main() {
         return;
       }
       rawResults = searchResponse?.results ?? [];
-      const batch = await collectPageBatch(rawResults, 0, PAGE_SIZE, { done, showTodo });
+      const batch = await collectPageBatch(rawResults, 0, PAGE_SIZE, { done, show: showFilter });
       if (myRequestId !== requestId) {
         return;
       }
@@ -761,7 +780,7 @@ async function main() {
         hasMore: batch.hasMore,
         query: trimmedQuery,
         channel: trimmedChannel,
-        showTodo,
+        show: showFilter,
       });
     } catch (error) {
       if (myRequestId !== requestId) {
@@ -778,9 +797,9 @@ async function main() {
     const myRequestId = requestId;
     loadMoreEl.disabled = true;
     const done = readDone(storage);
-    const showTodo = currentState.show === "todo" && done !== null;
+    const showFilter = done !== null ? currentState.show : "all";
     try {
-      const batch = await collectPageBatch(rawResults, nextIndex, PAGE_SIZE, { done, showTodo });
+      const batch = await collectPageBatch(rawResults, nextIndex, PAGE_SIZE, { done, show: showFilter });
       if (myRequestId !== requestId) {
         return;
       }
@@ -795,7 +814,7 @@ async function main() {
         hasMore: batch.hasMore,
         query: currentState.q.trim(),
         channel: currentState.channel.trim(),
-        showTodo,
+        show: showFilter,
       });
     } catch (error) {
       if (myRequestId !== requestId) {

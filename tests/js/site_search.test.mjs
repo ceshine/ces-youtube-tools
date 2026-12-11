@@ -61,6 +61,12 @@ test("parseSearchState reads each setting and falls back to defaults for unknown
     q: "zig",
     channel: "",
     sort: "relevance",
+    show: "done",
+  });
+  assert.deepEqual(parseSearchState("q=zig&sort=bogus&show=bogus"), {
+    q: "zig",
+    channel: "",
+    sort: "relevance",
     show: "all",
   });
 });
@@ -277,7 +283,7 @@ test("collectPageBatch lazily calls data() only up to pageSize and supports pagi
   assert.equal(second.items[4].videoId, "vid00000011");
 });
 
-test("collectPageBatch skips done guides under showTodo without losing uninspected results", async () => {
+test("collectPageBatch skips done guides under show='todo' without losing uninspected results", async () => {
   const loaded = [];
   const raw = [
     "vid00000000", // done
@@ -289,7 +295,7 @@ test("collectPageBatch skips done guides under showTodo without losing uninspect
   ].map((id) => mockPagefindResult(id, {}, (vid) => loaded.push(vid)));
   const done = new Set(["vid00000000", "vid00000002", "vid00000005"]);
 
-  const first = await collectPageBatch(raw, 0, 2, { done, showTodo: true });
+  const first = await collectPageBatch(raw, 0, 2, { done, show: "todo" });
   assert.deepEqual(
     first.items.map((item) => item.videoId),
     ["vid00000001", "vid00000003"],
@@ -298,7 +304,7 @@ test("collectPageBatch skips done guides under showTodo without losing uninspect
   assert.equal(first.hasMore, true);
   assert.equal(loaded.length, 4, "did not load trailing results beyond what was needed");
 
-  const second = await collectPageBatch(raw, first.nextIndex, 2, { done, showTodo: true });
+  const second = await collectPageBatch(raw, first.nextIndex, 2, { done, show: "todo" });
   assert.deepEqual(
     second.items.map((item) => item.videoId),
     ["vid00000004"],
@@ -306,8 +312,54 @@ test("collectPageBatch skips done guides under showTodo without losing uninspect
   assert.equal(second.nextIndex, 6);
   assert.equal(second.hasMore, false);
 
-  // When done is null, showTodo does not filter anything out.
-  const withoutStorage = await collectPageBatch(raw, 0, 2, { done: null, showTodo: true });
+  // When done is null, show='todo' does not filter anything out.
+  const withoutStorage = await collectPageBatch(raw, 0, 2, { done: null, show: "todo" });
+  assert.deepEqual(
+    withoutStorage.items.map((item) => item.videoId),
+    ["vid00000000", "vid00000001"],
+  );
+});
+
+test("collectPageBatch keeps only done guides under show='done' and short-circuits empty done sets", async () => {
+  const loaded = [];
+  const raw = [
+    "vid00000000", // done -> batch 1 item 1
+    "vid00000001", // todo
+    "vid00000002", // done -> batch 1 item 2
+    "vid00000003", // todo
+    "vid00000004", // todo
+    "vid00000005", // done -> batch 2 item 1
+  ].map((id) => mockPagefindResult(id, {}, (vid) => loaded.push(vid)));
+  const done = new Set(["vid00000000", "vid00000002", "vid00000005"]);
+
+  const first = await collectPageBatch(raw, 0, 2, { done, show: "done" });
+  assert.deepEqual(
+    first.items.map((item) => item.videoId),
+    ["vid00000000", "vid00000002"],
+  );
+  assert.equal(first.nextIndex, 3);
+  assert.equal(first.hasMore, true);
+  assert.equal(loaded.length, 4, "loaded only the two 2-item chunks needed to fill pageSize");
+
+  const second = await collectPageBatch(raw, first.nextIndex, 2, { done, show: "done" });
+  assert.deepEqual(
+    second.items.map((item) => item.videoId),
+    ["vid00000005"],
+  );
+  assert.equal(second.nextIndex, 6);
+  assert.equal(second.hasMore, false);
+
+  // An empty done set skips calling data() entirely.
+  const emptyLoaded = [];
+  const emptyRaw = ["vid00000000", "vid00000001"].map((id) =>
+    mockPagefindResult(id, {}, (vid) => emptyLoaded.push(vid)),
+  );
+  const emptyBatch = await collectPageBatch(emptyRaw, 0, 15, { done: new Set(), show: "done" });
+  assert.deepEqual(emptyBatch, { items: [], nextIndex: 2, hasMore: false });
+  assert.equal(emptyLoaded.length, 0);
+
+  // When done is null, show='done' does not filter anything out.
+  const withoutStorage = await collectPageBatch(raw, 0, 2, { done: null, show: "done" });
   assert.deepEqual(
     withoutStorage.items.map((item) => item.videoId),
     ["vid00000000", "vid00000001"],
@@ -317,29 +369,29 @@ test("collectPageBatch skips done guides under showTodo without losing uninspect
 test("collectPageBatch handles all-done lists cleanly", async () => {
   const raw = ["vid00000000", "vid00000001"].map((id) => mockPagefindResult(id));
   const done = new Set(["vid00000000", "vid00000001"]);
-  const batch = await collectPageBatch(raw, 0, 15, { done, showTodo: true });
+  const batch = await collectPageBatch(raw, 0, 15, { done, show: "todo" });
   assert.deepEqual(batch, { items: [], nextIndex: 2, hasMore: false });
 });
 
-test("describeSearchStatus formats empty, paginated, exact, channel, and todo states", () => {
+test("describeSearchStatus formats empty, paginated, exact, channel, todo, and done states", () => {
   assert.equal(
-    describeSearchStatus({ totalRaw: 0, shownCount: 0, hasMore: false, query: "", channel: "", showTodo: false }),
+    describeSearchStatus({ totalRaw: 0, shownCount: 0, hasMore: false, query: "", channel: "", show: "all" }),
     "Enter a query or choose a channel to search.",
   );
   assert.equal(
-    describeSearchStatus({ totalRaw: 42, shownCount: 42, hasMore: false, query: "rust", channel: "", showTodo: false }),
+    describeSearchStatus({ totalRaw: 42, shownCount: 42, hasMore: false, query: "rust", channel: "", show: "all" }),
     "42 matching guides.",
   );
   assert.equal(
-    describeSearchStatus({ totalRaw: 1, shownCount: 1, hasMore: false, query: "rust", channel: "", showTodo: false }),
+    describeSearchStatus({ totalRaw: 1, shownCount: 1, hasMore: false, query: "rust", channel: "", show: "all" }),
     "1 matching guide.",
   );
   assert.equal(
-    describeSearchStatus({ totalRaw: 42, shownCount: 15, hasMore: true, query: "rust", channel: "", showTodo: false }),
+    describeSearchStatus({ totalRaw: 42, shownCount: 15, hasMore: true, query: "rust", channel: "", show: "all" }),
     "Showing 15 of 42 matching guides.",
   );
   assert.equal(
-    describeSearchStatus({ totalRaw: 0, shownCount: 0, hasMore: false, query: "rust", channel: "", showTodo: false }),
+    describeSearchStatus({ totalRaw: 0, shownCount: 0, hasMore: false, query: "rust", channel: "", show: "all" }),
     "No guides match “rust”.",
   );
   assert.equal(
@@ -349,24 +401,24 @@ test("describeSearchStatus formats empty, paginated, exact, channel, and todo st
       hasMore: false,
       query: "rust",
       channel: "Talks",
-      showTodo: false,
+      show: "all",
     }),
     "No guides match “rust” in Talks.",
   );
   assert.equal(
-    describeSearchStatus({ totalRaw: 0, shownCount: 0, hasMore: false, query: "", channel: "Talks", showTodo: false }),
+    describeSearchStatus({ totalRaw: 0, shownCount: 0, hasMore: false, query: "", channel: "Talks", show: "all" }),
     "No guides in Talks.",
   );
   assert.equal(
-    describeSearchStatus({ totalRaw: 42, shownCount: 15, hasMore: true, query: "rust", channel: "", showTodo: true }),
+    describeSearchStatus({ totalRaw: 42, shownCount: 15, hasMore: true, query: "rust", channel: "", show: "todo" }),
     "Showing 15 guides to do (more available).",
   );
   assert.equal(
-    describeSearchStatus({ totalRaw: 42, shownCount: 15, hasMore: false, query: "rust", channel: "", showTodo: true }),
+    describeSearchStatus({ totalRaw: 42, shownCount: 15, hasMore: false, query: "rust", channel: "", show: "todo" }),
     "15 guides to do match “rust”.",
   );
   assert.equal(
-    describeSearchStatus({ totalRaw: 42, shownCount: 1, hasMore: false, query: "rust", channel: "", showTodo: true }),
+    describeSearchStatus({ totalRaw: 42, shownCount: 1, hasMore: false, query: "rust", channel: "", show: "todo" }),
     "1 guide to do matches “rust”.",
   );
   assert.equal(
@@ -376,20 +428,66 @@ test("describeSearchStatus formats empty, paginated, exact, channel, and todo st
       hasMore: false,
       query: "rust",
       channel: "Talks",
-      showTodo: true,
+      show: "todo",
     }),
     "2 guides to do match “rust” in Talks.",
   );
   assert.equal(
-    describeSearchStatus({ totalRaw: 42, shownCount: 3, hasMore: false, query: "", channel: "Talks", showTodo: true }),
+    describeSearchStatus({ totalRaw: 42, shownCount: 3, hasMore: false, query: "", channel: "Talks", show: "todo" }),
     "3 guides to do in Talks.",
   );
   assert.equal(
-    describeSearchStatus({ totalRaw: 5, shownCount: 0, hasMore: false, query: "rust", channel: "", showTodo: true }),
+    describeSearchStatus({ totalRaw: 5, shownCount: 0, hasMore: false, query: "rust", channel: "", show: "todo" }),
     "No guides to do match “rust”.",
   );
   assert.equal(
-    describeSearchStatus({ totalRaw: 5, shownCount: 0, hasMore: false, query: "", channel: "Talks", showTodo: true }),
+    describeSearchStatus({ totalRaw: 5, shownCount: 0, hasMore: false, query: "", channel: "Talks", show: "todo" }),
     "No guides to do in Talks.",
+  );
+  assert.equal(
+    describeSearchStatus({ totalRaw: 42, shownCount: 15, hasMore: true, query: "rust", channel: "", show: "done" }),
+    "Showing 15 done guides (more available).",
+  );
+  assert.equal(
+    describeSearchStatus({ totalRaw: 42, shownCount: 1, hasMore: true, query: "rust", channel: "", show: "done" }),
+    "Showing 1 done guide (more available).",
+  );
+  assert.equal(
+    describeSearchStatus({ totalRaw: 42, shownCount: 1, hasMore: false, query: "rust", channel: "", show: "done" }),
+    "1 done guide matches “rust”.",
+  );
+  assert.equal(
+    describeSearchStatus({
+      totalRaw: 42,
+      shownCount: 2,
+      hasMore: false,
+      query: "rust",
+      channel: "Talks",
+      show: "done",
+    }),
+    "2 done guides match “rust” in Talks.",
+  );
+  assert.equal(
+    describeSearchStatus({ totalRaw: 42, shownCount: 3, hasMore: false, query: "", channel: "Talks", show: "done" }),
+    "3 done guides in Talks.",
+  );
+  assert.equal(
+    describeSearchStatus({ totalRaw: 5, shownCount: 0, hasMore: false, query: "rust", channel: "", show: "done" }),
+    "No done guides match “rust”.",
+  );
+  assert.equal(
+    describeSearchStatus({
+      totalRaw: 5,
+      shownCount: 0,
+      hasMore: false,
+      query: "rust",
+      channel: "Talks",
+      show: "done",
+    }),
+    "No done guides match “rust” in Talks.",
+  );
+  assert.equal(
+    describeSearchStatus({ totalRaw: 5, shownCount: 0, hasMore: false, query: "", channel: "Talks", show: "done" }),
+    "No done guides in Talks.",
   );
 });
