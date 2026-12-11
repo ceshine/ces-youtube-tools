@@ -552,3 +552,44 @@ in a closed group only if the browser's find-in-page opens a closed `<details>` 
 Recheck, in each browser: open the index, set Group to Channel so the groups are closed, press Ctrl+F (Cmd+F in
 Safari) and type a word from the title of a guide in a closed group. The group should open with the match
 highlighted. Record the browser, its version and the date here.
+
+## Pagefind
+
+### Indexing, metadata, sorting and section sub-results
+
+Checked on 2026-12-11 with `npx -y pagefind` (Pagefind v1.6.0 Extended) against both a real site build (`_site`:
+106 public guides, 109 members-only/unknown guides left out; and a temp `--include-members-only` build: 215 guides)
+and a synthetic 3-page test build queried through Pagefind's JS API (`pagefind.js`) over a local HTTP server in
+Node 22.21.1.
+
+- **Page selection and members-only exclusion:** With `data-pagefind-body` on `<div class="guide-body">` in guide
+  pages and `data-pagefind-ignore` on `<body>` in `index.html` and `search.html`, Pagefind found 108 HTML files in
+  `_site` and indexed 106 pages (skipping `index.html` and `search.html`), 1 filter (`channel`) and 1 sort
+  (`published`) in ~0.25 s. On the `--include-members-only` build it found 217 HTML files and indexed 215 pages in
+  ~0.43 s, confirming that guides excluded by `site` never enter the search index.
+- **Element-content metadata with commas and colons:** Emitting `data-pagefind-meta`, `data-pagefind-filter` and
+  `data-pagefind-sort` as element content inside `<div class="pagefind-meta" hidden>` preserved commas and colons
+  verbatim (`channel: "Talks, Inc: Live"`, `title: "Rust, Async: Deep Dive"`), and `pagefind.search(null, { filters:
+  { channel: ["Talks, Inc: Live"] } })` matched the page.
+- **Metadata values are searchable:** Pagefind v1.6.0 indexes `data-pagefind-meta` values into the page's searchable
+  word list even when the container sits outside `data-pagefind-body`, carries `data-pagefind-ignore`, or uses
+  `key[attr]` attribute syntax (searching `"false"` matched all 106 public guides because `members_only` is `"false"`).
+  Keeping `<div class="pagefind-meta" hidden>` outside `data-pagefind-body` still keeps metadata out of `excerpt` and
+  `sub_results`.
+- **Missing `published` under `{ published: "desc" }`:** When `sort: { published: "desc" }` is passed, Pagefind v1.6.0
+  omits pages that have no `data-pagefind-sort="published"` attribute rather than placing them at the end. Guides with
+  a missing `published` timestamp still appear under the default Relevance sort.
+- **Section `sub_results` anchors:** Top-level `<h2>` elements with `id="s-1"`, `id="s-2"`, ... produced anchored
+  `sub_results` entries such as `url: "/aaaaaaaaaaa.html#s-2"` with the heading's text as `title`.
+- **Not yet verified:** Serving `_site` with `npx -y wrangler pages dev _site` and testing `/search` interactively in
+  Firefox and Chrome (body excerpts, `#s-N` anchor scroll + player/timestamp links, channel filter, `Sort`, `Show:
+  All | To do | Done`, Back-button hash restoration, "Load more", and the unavailable-index message when Pagefind has
+  not been run).
+
+Recheck:
+
+```sh
+uv run ces-youtube-tools site -o _site
+npx -y pagefind
+npx -y wrangler pages dev _site
+```

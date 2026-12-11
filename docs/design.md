@@ -502,9 +502,12 @@ commands that `site` has since replaced. What was built:
   `A-Za-z0-9_-`, whichever caller passed it, because the template puts the ID in a URL and a JavaScript string
   without escaping. This check is what keeps the template safe. `site` reports a guide with no video ID as a problem.
 - The page template is `templates/guide_page.html`, filled with `string.Template` (`$title`, `$video_id`, `$body`,
-  `$members_hint`, `$index_link`, `$written_by`, `$done_end`; a literal `$` must be written `$$`). CSS and
-  JavaScript are inline, so one file is the whole page. It is not user-editable yet. The title comes from the guide's
-  first level-one heading (without "Watching Guide: "), else the file name.
+  `$members_hint`, `$index_link`, `$written_by`, `$done_end`, `$pagefind_meta`; a literal `$` must be written `$$`).
+  CSS and JavaScript are inline, so one file is the whole page. It is not user-editable yet. The title comes from the
+  guide's first level-one heading (without "Watching Guide: "), else the file name. Top-level `<h2>` headings receive
+  sequential anchors (`id="s-1"`, `id="s-2"`, ...) during Markdown rendering (`scroll-margin-top: 16px`), and `$body`
+  is wrapped in `<div class="guide-body" data-pagefind-body>` so Pagefind indexes only the guide text and links
+  section matches directly to their headings.
 - The page depends only on timestamp links, not on the guide's structure, because a model's output, an edited prompt
   template or a hand-written guide may not follow the prompt. Style hints (`li.stamped`, `p.range`, `p.labeled`) are
   classes a short script adds by looking at how an element starts; without them the plain element styles apply.
@@ -524,9 +527,10 @@ commands that `site` has since replaced. What was built:
   link. A clicked link flashes so the reader can find the place again, and scrolling is smooth unless
   `prefers-reduced-motion` is set. Tables scroll sideways when too wide. A print stylesheet hides the player and the
   toggles.
-- Pages of the site (`link_to_index`) also have a "Done" toggle next to the "All guides" link and another after the
-  guide's text, both hidden until `site_done.mjs`, loaded by a small module script, finds storage to keep the mark
-  in; see "Done marks" below.
+- Pages of the site (`link_to_index`) also have a "Search" link (`href="search"`) next to "All guides", a "Done"
+  toggle next to them and another after the guide's text (both hidden until `site_done.mjs`, loaded by a small module
+  script, finds storage to keep the mark in; see "Done marks" below), and a hidden `<div class="pagefind-meta">` block
+  when `search_meta` is given (see "Full-text search" below).
 - After the guide's text, before the "Done" toggle, a small muted line says what wrote the guide, from the front
   matter: "Written by Claude Code with claude-sonnet-5-5 (high effort)." It is left out when `harness` is `null`
   or empty, "with ..." is left out without a `model`, and "(... effort)" without an `effort`. The values come from a
@@ -606,6 +610,9 @@ commands that `site` has since replaced. What was built:
     See "agy-cli generator" above, and [the plan](20261104_agy_generator_plan.md).
 15. A third guide generator, `pi-cli`, which runs the Pi coding agent and checks the model and thinking level that
     ran. (Done, 2026-11-07.) See "pi-cli generator" above, and [the plan](20261107_pi_generator_plan.md).
+16. Full-text search on the site: Pagefind index built after `site`, `search.html` and `search.mjs`, `<h2>` section
+    anchors, and `npx -y pagefind` in `deploy.sh`. (Done, 2026-12-11.) See "Full-text search" below, and
+    [the plan](20261210_site_pagefind_plan.md).
 
 ## Guide metadata and a private site
 
@@ -742,17 +749,19 @@ step", the front matter and `backfill` above.
 ### `site` command
 
 `ces-youtube-tools site [DIR] [-o OUT] [--include-members-only]` (`static_site.py`, done) writes the whole site into
-`OUT`: one page per guide, `index.html` with its script `index.mjs`, `site_done.mjs` (see "Done marks" below),
-`robots.txt` and a `_headers` file. `DIR` defaults to `guide.output_dir`, and its `.md` files (not its subfolders) are
-the guides. `OUT` defaults to `site.output_dir`; with neither, the command fails rather than picking a folder to
-clear. Deploying is kept outside the tool; the command prints `npx wrangler pages deploy OUT`.
+`OUT`: one page per guide, `index.html` with its script `index.mjs`, `search.html` with its script `search.mjs`,
+`site_done.mjs` (see "Done marks" below), `robots.txt` and a `_headers` file. `DIR` defaults to `guide.output_dir`,
+and its `.md` files (not its subfolders) are the guides. `OUT` defaults to `site.output_dir`; with neither, the command
+fails rather than picking a folder to clear. Indexing and deploying are kept outside the tool; the command prints
+`npx -y pagefind --site OUT` and `npx wrangler pages deploy OUT`.
 
 - `deploy.sh` in the repository root is how the site is deployed. It checks that Access still guards the site (see
-  below), builds with `site -o _site --include-members-only`, and runs `npx wrangler pages deploy --branch=main`, so
+  below), builds with `site -o _site --include-members-only`, indexes `_site` with `npx -y pagefind` (configured by
+  `pagefind.yml` in the repository root), and runs `npx -y wrangler pages deploy --branch=main --commit-dirty=true`, so
   it always deploys to production, the host name it checked, whatever git branch is checked out. `wrangler.toml`
   names the Pages project and sets `pages_build_output_dir = "_site"`, so the script passes `-o _site` rather than
-  relying on `site.output_dir`. `_site` and wrangler's `.wrangler` cache folder are gitignored. Wrangler is not
-  pinned: `npx -y` runs the latest version.
+  relying on `site.output_dir`. `_site` and wrangler's `.wrangler` cache folder are gitignored. Pagefind and Wrangler
+  are not pinned: `npx -y` runs the latest version.
 - `--include-members-only` has no config setting on purpose: a build for any other destination leaves members-only
   guides out unless asked. `deploy.sh` passes it because it deploys only to this project, which is behind Access,
   and refuses to deploy if Access is not in front of it.
@@ -773,7 +782,8 @@ clear. Deploying is kept outside the tool; the command prints `npx wrangler page
   the index script. The Markdown guides stay readable without the site. The guide page's `file://` handling (the
   early check in `<head>`, the branch that removed the player, and its note) was removed on 2026-10-21; opened from
   disk, the player's Error 153 is still caught by the error note. Links were made extensionless on 2026-10-21.
-- Each page gets an "All guides" link to `./` above the player (`render_guide_page(link_to_index=True)`).
+- Each page gets "All guides" (`./`) and "Search" (`search`) links above the player
+  (`render_guide_page(link_to_index=True)`), and `index.html` links to `search` beside its heading.
 - The index (`templates/site_index.html`) holds the published guides as a JSON payload (`index_payload`), and its script
   (`templates/site_index.mjs`, written as `index.mjs`) lists them: by default newest publish date first (no date last),
   then by channel and title, with the publish date, channel, length, and a badge for members-only or unknown
@@ -985,6 +995,41 @@ The reader can mark a guide "Done" on its page or in the index, and show only th
   module script; the guide page's inline script is left as it is. The file keeps its `templates/` name in `OUT`
   because the index script's import must find it both there and when the Node tests import the script from
   `templates/`. Its pure functions are tested with `node --test` like the index script's.
+
+### Full-text search
+
+Done on 2026-12-11; the steps are in [20261210_site_pagefind_plan.md](20261210_site_pagefind_plan.md). The index
+page's filter matches only titles and channel names; a dedicated `/search` page searches the full text of every
+published guide using [Pagefind](https://pagefind.app/).
+
+- **Build-time static index:** Pagefind runs as a post-build step (`npx -y pagefind`, configured by `pagefind.yml`
+  with `site: _site` and `output_subdir: pagefind`) right after `site` and before `wrangler pages deploy` in
+  `deploy.sh`. It produces chunked WASM/index files under `_site/pagefind/`, so the site stays static with no server
+  or search service. Because Pagefind only indexes the HTML files `site` wrote, members-only and unknown-availability
+  guides left out of a build are never indexed. Rebuilding with `site` clears `OUT` (including any previous
+  `pagefind/` folder), so stale index chunks never linger.
+- **Indexing boundaries and metadata:** Guide pages wrap `$body` in `<div class="guide-body" data-pagefind-body>` so
+  Pagefind ignores `index.html` and `search.html` (which also carry `data-pagefind-ignore` on `<body>`) and keeps
+  navigation, the embedded player, members-only hints, provenance lines and Done toggles out of excerpts and
+  sub-results. Structured metadata (`video`, `title`, `channel`, `published`, `duration`, `members_only`), the
+  `channel` filter (`data-pagefind-filter="channel"`) and the `published` sort (`data-pagefind-sort="published"`) are
+  emitted as HTML-escaped element content inside a hidden `<div class="pagefind-meta">` block (`GuideSearchMeta` in
+  `guide_html.py`) rather than `key:value` attribute syntax, so commas and colons in titles or channel names are
+  preserved verbatim. Top-level `<h2>` headings get deterministic `id="s-1"`, `id="s-2"`, ... anchors so Pagefind's
+  `sub_results` link directly to matching sections (`<video_id>#s-N`).
+- **Search page and script:** `templates/site_search.html` (written as `search.html`) and `templates/site_search.mjs`
+  (written as `search.mjs`) match the index page's visual design and share `site_done.mjs` for Done marks.
+  `search.mjs` imports `./pagefind/pagefind.js` dynamically on page load; if the index is missing (for example, after
+  running `site` without Pagefind), it keeps controls disabled and shows a clear status message. Controls live in the
+  URL hash (`#q=...&channel=...&sort=...&show=...`) with `history.replaceState`: debounced query input (200 ms, with
+  `pagefind.preload()`), a channel `<select>` populated from `pagefind.filters()`, `Sort: Relevance | Newest first`,
+  and `Show: All | To do | Done` (hidden when `localStorage` is unavailable; unlike the index page, search includes a
+  "Done" option so readers can search within guides they have already watched).
+- **Safe rendering and lazy loading:** Pagefind excerpts are parsed into plain-text and `<mark>` tokens
+  (`parseExcerptTokens`) and inserted with `textContent` / `createTextNode`, never `innerHTML`. Results are loaded in
+  small concurrent chunks (`collectPageBatch`, 15 visible results per page with a "Load more" button) so broad queries
+  do not fetch every fragment up front. Pure helpers are exported and tested in `tests/js/site_search.test.mjs` across
+  both `Asia/Taipei` and `America/Los_Angeles` time zones via `tests/test_js.py`.
 
 ## Planned: interactive config session
 

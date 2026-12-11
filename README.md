@@ -99,17 +99,20 @@ confirming.
 ## The guides as a website
 
 `site` turns a folder of guides into a static site for Cloudflare Pages: one page per guide, with the video's player
-embedded so that clicking a timestamp moves the player, and an index of all guides that can be sorted by publish or
-generation date, grouped by channel or month, and filtered by title or channel. A page also says what wrote the guide
+embedded so that clicking a timestamp moves the player, an index of all guides that can be sorted by publish or
+generation date, grouped by channel or month, and filtered by title or channel, and a full-text search page
+(`search.html`, powered by [Pagefind](https://pagefind.app/) and `search.mjs`) with highlighted excerpts, section links,
+channel filtering, publish-date sorting, and `All | To do | Done` filtering. A page also says what wrote the guide
 when its front matter records it, such as "Written by Claude Code with claude-sonnet-5-5 (high effort)." A guide can be
-marked "Done" on its page or in the index, and "Show: To do" leaves the done guides out of the index. The marks stay in
-this browser only: another browser or device does not see them, and clearing the site's data loses them. The index
-remembers the last sort, grouping and "Show" setting in the browser, and "Reset view" goes back to the default. The
-index is listed by a script, so it needs JavaScript.
+marked "Done" on its page, in the index, or in search results, and "Show: To do" leaves the done guides out of the
+index. The marks stay in this browser only: another browser or device does not see them, and clearing the site's data
+loses them. The index remembers the last sort, grouping and "Show" setting in the browser, and "Reset view" goes back
+to the default. The index and search pages are rendered by scripts, so they need JavaScript.
 
 ```bash
 ces-youtube-tools site -o ~/guides-site   # build from guide.output_dir
-./deploy.sh                               # check Access, build into _site, deploy
+npx -y pagefind --site ~/guides-site      # build the full-text search index
+./deploy.sh                               # check Access, build into _site, index with Pagefind, deploy
 ```
 
 - The output folder is cleared and rebuilt on every run. `site` only clears a folder that is empty or that an earlier
@@ -118,7 +121,8 @@ ces-youtube-tools site -o ~/guides-site   # build from guide.output_dir
   such a build only to a Pages project behind Cloudflare Access: see "Access: the site is private" in
   [docs/design.md](docs/design.md).
 - `deploy.sh` deploys to the project named in `wrangler.toml`. It stops unless the site redirects to the Cloudflare
-  Access login, then builds with `--include-members-only` and runs `npx wrangler pages deploy`.
+  Access login, then builds with `--include-members-only`, indexes `_site` with `npx -y pagefind` (configured by
+  `pagefind.yml`), and runs `npx -y wrangler pages deploy`.
 - Read the site over HTTP: on Cloudflare Pages, or locally with `npx wrangler pages dev OUT` (`_site` after
   `./deploy.sh`; not yet verified). Opening the built files from disk is not supported; YouTube refuses to play the
   embedded video there (Error 153).
@@ -248,8 +252,9 @@ prompt caching stays on: `pi` has no option to turn it off.
   (such as Claude Code), model and effort level that wrote it. `backfill` brings older guides up to date: it rewrites
   their front matter, keeping keys it does not know and the text below, and renames them. A guide it cannot update is
   left as it is and listed; two guides for one video, or a new name already taken, stop it before it changes anything.
-- **Site:** `<video id>.html` for each guide, plus `index.html`, its script `index.mjs`, `site_done.mjs`, `robots.txt`
-  and `_headers`, in `-o OUT`, else `site.output_dir`.
+- **Site:** `<video id>.html` for each guide, plus `index.html`, `index.mjs`, `search.html`, `search.mjs`,
+  `site_done.mjs`, `robots.txt` and `_headers`, in `-o OUT`, else `site.output_dir` (plus `pagefind/` after running
+  `npx -y pagefind`).
 - **Cache:** `~/.cache/ces-youtube-tools/<video id>/` holds the video metadata, subtitles, transcript, and the prompt
   and raw reply of the last generation. A rerun repeats only the failed step; `--refresh` ignores the cache.
 
